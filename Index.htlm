@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CntrlC | Control Total</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;700;800&display=swap" rel="stylesheet">
+    
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getDatabase, ref, set, push, onValue, update } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+        // CONFIGURACIÓN (Usa tus datos de Firebase)
+        const firebaseConfig = {
+            apiKey: "AIzaSyBAJxyifnw2qhfR17ZmOgKxfed-4H1PqsM",
+            authDomain: "pagomichurreria.firebaseapp.com",
+            projectId: "pagomichurreria",
+            storageBucket: "pagomichurreria.firebasestorage.app",
+            messagingSenderId: "105552294415",
+            appId: "1:105552294415:web:e4d9ae8ed9eb4c8cac697a"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app);
+        
+        let carrito = [];
+        let productosData = {};
+
+        // --- ESCÁNER DE CÓDIGO DE BARRAS ---
+        window.iniciarEscaner = function() {
+            const html5QrCode = new Html5Qrcode("reader");
+            html5QrCode.start(
+                { facingMode: "environment" }, 
+                { fps: 10, qrbox: { width: 250, height: 150 } },
+                (decodedText) => {
+                    buscarPorCodigo(decodedText);
+                    html5QrCode.stop();
+                    document.getElementById('scanner-modal').classList.add('hidden');
+                }
+            );
+            document.getElementById('scanner-modal').classList.remove('hidden');
+        }
+
+        function buscarPorCodigo(codigo) {
+            const id = Object.keys(productosData).find(key => productosData[key].sku === codigo);
+            if (id) agregarAlCarrito(id);
+            else alert("Producto no encontrado: " + codigo);
+        }
+
+        // --- LÓGICA DE VENTAS ---
+        window.agregarAlCarrito = function(id) {
+            const p = productosData[id];
+            if (p.stock <= 0) return alert("Sin stock");
+            carrito.push({...p, id});
+            actualizarCarrito();
+        }
+
+        function actualizarCarrito() {
+            const lista = document.getElementById('carrito-items');
+            let total = 0;
+            lista.innerHTML = '';
+            carrito.forEach(i => {
+                total += i.price;
+                lista.innerHTML += `<div class="flex justify-between border-b border-gray-800 py-2 text-sm"><span>${i.nombre}</span><b>$${i.price}</b></div>`;
+            });
+            document.getElementById('total-txt').innerText = total;
+        }
+
+        window.cobrar = function() {
+            if (carrito.length === 0) return;
+            const ventaRef = push(ref(db, 'ventas'));
+            const totalVenta = carrito.reduce((a, b) => a + b.price, 0);
+            const costoTotal = carrito.reduce((a, b) => a + (b.costo || 0), 0);
+
+            set(ventaRef, {
+                total: totalVenta,
+                ganancia: totalVenta - costoTotal,
+                fecha: new Date().toISOString(),
+                productos: carrito
+            });
+
+            carrito.forEach(item => {
+                update(ref(db, `inventario/${item.id}`), { stock: item.stock - 1 });
+            });
+
+            alert("Venta procesada con éxito");
+            carrito = [];
+            actualizarCarrito();
+        }
+
+        // --- CARGA DE PRODUCTOS ---
+        window.registrar = function() {
+            const prod = {
+                nombre: document.getElementById('n').value,
+                price: parseFloat(document.getElementById('p').value),
+                costo: parseFloat(document.getElementById('c').value),
+                stock: parseInt(document.getElementById('s').value),
+                sku: document.getElementById('sku').value, // Código de barras
+                rubro: document.getElementById('r').value
+            };
+            push(ref(db, 'inventario'), prod);
+            alert("Registrado");
+        }
+
+        onValue(ref(db, 'inventario'), (snap) => {
+            productosData = snap.val() || {};
+            const grid = document.getElementById('grid');
+            grid.innerHTML = '';
+            Object.keys(productosData).forEach(id => {
+                const p = productosData[id];
+                grid.innerHTML += `
+                    <div onclick="agregarAlCarrito('${id}')" class="bg-gray-900 p-4 rounded-2xl border border-gray-800 shadow-lg">
+                        <p class="text-blue-500 text-[10px] font-bold uppercase">${p.rubro}</p>
+                        <h3 class="font-bold truncate text-white">${p.nombre}</h3>
+                        <p class="text-green-500 font-black text-xl">$${p.price}</p>
+                        <p class="text-gray-500 text-[10px]">Stock: ${p.stock}</p>
+                    </div>`;
+            });
+        });
+
+        window.switchTab = (id) => {
+            document.querySelectorAll('.page').forEach(p => p.classList.add('hidden'));
+            document.getElementById(id).classList.remove('hidden');
+        }
+    </script>
+
+    <style>
+        body { background: #000; color: #fff; font-family: 'Plus Jakarta Sans', sans-serif; }
+        .tab-active { color: #3b82f6; border-top: 2px solid #3b82f6; }
+    </style>
+</head>
+<body class="pb-20">
+
+    <div id="v" class="page p-5">
+        <div class="flex justify-between items-center mb-6">
+            <h1 class="text-2xl font-black italic uppercase">Cntrl<span class="text-blue-500 text-3xl">C</span></h1>
+            <button onclick="iniciarEscaner()" class="bg-gray-900 p-3 rounded-xl border border-gray-700">📷 Escanear</button>
+        </div>
+
+        <div id="grid" class="grid grid-cols-2 gap-3 mb-6"></div>
+
+        <div class="bg-gray-900 p-6 rounded-3xl border border-gray-800 shadow-2xl">
+            <h2 class="text-xs font-bold text-gray-500 uppercase mb-4 tracking-widest">Resumen de Venta</h2>
+            <div id="carrito-items" class="mb-4 max-h-40 overflow-auto"></div>
+            <div class="flex justify-between items-center">
+                <p class="text-3xl font-black">$<span id="total-txt">0</span></p>
+                <button onclick="cobrar()" class="bg-blue-600 px-8 py-4 rounded-2xl font-black uppercase text-xs tracking-tighter">Finalizar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="i" class="page hidden p-5">
+        <h2 class="text-xl font-bold mb-6">Carga de Mercadería</h2>
+        <div class="bg-gray-900 p-5 rounded-3xl space-y-3">
+            <input id="n" type="text" placeholder="Nombre del producto" class="w-full p-4 rounded-xl bg-black border border-gray-800 outline-none">
+            <input id="sku" type="text" placeholder="Código de Barras (opcional)" class="w-full p-4 rounded-xl bg-black border border-gray-800 outline-none">
+            <div class="flex gap-2">
+                <input id="c" type="number" placeholder="Costo $" class="w-1/2 p-4 rounded-xl bg-black border border-gray-800 outline-none">
+                <input id="p" type="number" placeholder="Venta $" class="w-1/2 p-4 rounded-xl bg-black border border-gray-800 outline-none">
+            </div>
+            <input id="s" type="number" placeholder="Stock inicial" class="w-full p-4 rounded-xl bg-black border border-gray-800 outline-none">
+            <select id="r" class="w-full p-4 rounded-xl bg-black border border-gray-800 text-gray-400">
+                <option value="Kiosco">Kiosco</option>
+                <option value="PetShop">PetShop</option>
+                <option value="Panalera">Pañalera</option>
+            </select>
+            <button onclick="registrar()" class="w-full bg-white text-black font-black py-4 rounded-xl uppercase text-xs">Guardar en CntrlC</button>
+        </div>
+    </div>
+
+    <div id="scanner-modal" class="fixed inset-0 bg-black z-50 hidden flex flex-col items-center justify-center">
+        <div id="reader" class="w-full max-w-sm"></div>
+        <button onclick="location.reload()" class="mt-10 text-white underline font-bold">Cancelar</button>
+    </div>
+
+    <nav class="fixed bottom-0 left-0 w-full bg-black/80 backdrop-blur-lg border-t border-gray-900 flex py-2">
+        <button onclick="switchTab('v')" class="flex-1 py-3 text-[10px] font-bold uppercase tracking-widest text-gray-400">Vender</button>
+        <button onclick="switchTab('i')" class="flex-1 py-3 text-[10px] font-bold uppercase tracking-widest text-gray-400">Inventario</button>
+    </nav>
+
+</body>
+</html>
